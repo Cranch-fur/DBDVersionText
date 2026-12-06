@@ -60,7 +60,7 @@ void VersionText::SetVersionText()
 	if (gameState != Utilities::Game::E_GameState::StartScreen)
 	{
 		if (gameState != lastGameState)
-			ResetSplashScreenState();   // next time we come back, start over
+			ResetSplashScreenState();   // next time we come back, start over.
 
 		lastGameState = gameState;
 		return;
@@ -95,7 +95,7 @@ void VersionText::SafeUpdate()
 	__except (EXCEPTION_EXECUTE_HANDLER)
 	{
 		printf("[DBDVersionText] Exception inside SetVersionText(), skipping this update\n");
-		lastUpdateTick = GetTickCount64() + 3000; // back off for ~3 s
+		lastUpdateTick = GetTickCount64() + 3000; // back off for ~3 s.
 	}
 }
 
