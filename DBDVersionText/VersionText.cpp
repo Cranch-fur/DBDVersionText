@@ -1,4 +1,6 @@
 #include "VersionText.h"
+#include <TlHelp32.h>
+#include "MinHook.h"
 
 
 
@@ -58,7 +60,7 @@ void VersionText::SetVersionText()
 	if (gameState != Utilities::Game::E_GameState::StartScreen)
 	{
 		if (gameState != lastGameState)
-			ResetSplashScreenState(); // next time we come back, start over.
+			ResetSplashScreenState();   // next time we come back, start over
 
 		lastGameState = gameState;
 		return;
@@ -93,7 +95,7 @@ void VersionText::SafeUpdate()
 	__except (EXCEPTION_EXECUTE_HANDLER)
 	{
 		printf("[DBDVersionText] Exception inside SetVersionText(), skipping this update\n");
-		lastUpdateTick = GetTickCount64() + 3000; // back off for ~3s.
+		lastUpdateTick = GetTickCount64() + 3000; // back off for ~3 s
 	}
 }
 
@@ -211,17 +213,30 @@ void VersionText::Init()
 	/* customVersionText is fully set before the hook goes live, so the game thread never sees it change. */
 	void* processEventAddress = reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(GetModuleHandle(nullptr)) + SDK::Offsets::ProcessEvent);
 
+	/*
+		Only one mod installs its ProcessEvent hook at a time. Each mod has its own MinHook, so two mods hooking
+		at the same moment can both copy the original bytes and the second patch overwrites the first, silently
+		cutting that mod out. One at a time, each hook chains onto the previous one instead.
+		Same mutex name in every DBD mod that hooks ProcessEvent.
+	*/
+	HANDLE hookMutex = CreateMutexW(nullptr, FALSE, L"Local\\DBD_ProcessEventHook");
+	if (hookMutex != nullptr && WaitForSingleObject(hookMutex, 10000) == WAIT_TIMEOUT)
+		printf("[DBDVersionText] Another mod held the ProcessEvent hook lock for 10 s, hooking anyway\n");
+
 	MH_STATUS initStatus = MH_Initialize();
-	if (initStatus != MH_OK && initStatus != MH_ERROR_ALREADY_INITIALIZED)
+	bool isHooked = (initStatus == MH_OK || initStatus == MH_ERROR_ALREADY_INITIALIZED) &&
+		MH_CreateHook(processEventAddress, reinterpret_cast<void*>(&hkProcessEvent), reinterpret_cast<void**>(&oProcessEvent)) == MH_OK &&
+		MH_EnableHook(processEventAddress) == MH_OK;
+
+	if (hookMutex != nullptr)
 	{
-		printf("[DBDVersionText] MH_Initialize failed\n");
-		return;
+		ReleaseMutex(hookMutex);
+		CloseHandle(hookMutex);
 	}
 
-	if (MH_CreateHook(processEventAddress, reinterpret_cast<void*>(&hkProcessEvent), reinterpret_cast<void**>(&oProcessEvent)) != MH_OK ||
-		MH_EnableHook(processEventAddress) != MH_OK)
+	if (!isHooked)
 	{
-		printf("[DBDVersionText] Failed to hook ProcessEvent at 0x%p\n", processEventAddress);
+		printf("[DBDVersionText] Failed to hook ProcessEvent at 0x%p (MH_Initialize: %d)\n", processEventAddress, static_cast<int>(initStatus));
 		return;
 	}
 
